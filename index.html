@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MedFinder</title>
+<style>
+body{margin:0;background:#f4f7fa;color:#14202b;font-family:system-ui,sans-serif;line-height:1.45}
+main{max-width:560px;margin:0 auto;padding:16px}
+h1{font-size:24px;margin:4px 0 0}
+h2{font-size:18px;margin:18px 0 2px}
+.sub{color:#5d6b78;margin:0 0 14px}
+.bar{display:flex;gap:8px}
+input{flex:1;min-width:0;padding:13px;font-size:16px;border:1px solid #dde3ea;border-radius:12px}
+.go{padding:0 18px;font-size:16px;font-weight:600;border:0;border-radius:12px;background:#0b7a75;color:#fff}
+#status{font-size:13px;color:#5d6b78;margin:8px 0}
+.card{background:#fff;border:1px solid #dde3ea;border-radius:14px;padding:14px;margin:10px 0}
+.row{display:flex;justify-content:space-between;gap:8px}
+.dist{color:#0b7a75;font-weight:600;white-space:nowrap}
+.meta{color:#5d6b78;font-size:13px;margin:2px 0 8px}
+.brands{color:#5d6b78;font-size:14px;margin:0}
+.rx{color:#b54708;font-size:14px;font-weight:600;margin:4px 0 0}
+.btns{display:flex;gap:8px;margin-top:8px}
+.btns a{flex:1;text-align:center;padding:10px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px}
+.dir{background:#0b7a75;color:#fff}
+.call{border:1px solid #0b7a75;color:#0b7a75}
+.note{font-size:12px;color:#5d6b78;margin-top:18px}
+</style>
+</head>
+<body>
+<main>
+<h1>💊 MedFinder</h1>
+<p class="sub">Find medicines at nearby pharmacies</p>
+<div class="bar">
+<input id="box" placeholder="Medicine or brand, e.g. Dolo">
+<button class="go" onclick="search()">Search</button>
+</div>
+<p id="status">Finding your location...</p>
+<div id="result"></div>
+<p class="note">Prototype: shops are real; stock is sample data.</p>
+</main>
+
+<script>
+var medicines = [
+  { name: "Paracetamol", brands: ["Crocin", "Dolo", "Calpol"], rx: false },
+  { name: "Ibuprofen", brands: ["Brufen"], rx: false },
+  { name: "Cetirizine", brands: ["Okacet", "Cetzine"], rx: false },
+  { name: "ORS Sachet", brands: ["Electral"], rx: false },
+  { name: "Antacid", brands: ["Digene", "Gelusil"], rx: false },
+  { name: "Cough Syrup", brands: [], rx: false },
+  { name: "Amoxicillin", brands: ["Mox", "Novamox"], rx: true }
+];
+
+var pharmacies = [
+  { name: "Metro Chemist and Druggist", area: "Shop No 3, Mount N Glory, Tulaja Bhawani Nagar, Kharadi, Pune 411014", phone: "+919011117429", lat: 18.5622126, lng: 73.948989, stock: ["Paracetamol", "Ibuprofen", "Cetirizine", "ORS Sachet", "Antacid", "Cough Syrup"] },
+  { name: "Abhira Medico", area: "Lane Number 9, Tulaja Bhawani Nagar, Kharadi, Pune 411014", phone: "+919637403844", lat: 18.5640344, lng: 73.9485139, stock: ["Paracetamol", "Cetirizine", "Antacid", "Amoxicillin"] },
+  { name: "Maharashtra Medical", area: "Shop 8, Ritazza Building, Blue Berry Rd, Tulaja Bhawani Nagar, Kharadi, Pune 411014", phone: "+917057111271", lat: 18.5631715, lng: 73.9491894, stock: ["Paracetamol", "Ibuprofen", "ORS Sachet"] },
+  { name: "MedVista Pharmacy and Wellness", area: "Shop A17, City Vista, Fountain Road, Ashoka Nagar, Kharadi, Pune 411014", phone: "+919359384836", lat: 18.5611775, lng: 73.9449184, stock: ["Paracetamol", "Ibuprofen", "Cetirizine", "Cough Syrup", "Amoxicillin"] },
+  { name: "Take Care Chemist", area: "Shop B1-8, Downtown Cheryl, Fountain Road, Ashoka Nagar, Kharadi, Pune 411014", phone: "+919765674288", lat: 18.560255, lng: 73.9452883, stock: ["Paracetamol", "Antacid", "ORS Sachet", "Cetirizine"] },
+  { name: "Medicure Drug House", area: "Shop 03, Wing A, Alcon Rethos, Kharadi, Pune 411014", phone: "+919823197506", lat: 18.5579889, lng: 73.9499324, stock: ["Ibuprofen", "Cetirizine", "Cough Syrup", "Antacid"] },
+  { name: "Medicare Chemist and Druggist", area: "Shop 8, Ganga Constella, Gera Commerzone IT Park Rd, Kharadi, Pune 411014", phone: "+919860712275", lat: 18.5561269, lng: 73.9498339, stock: ["Paracetamol", "Ibuprofen", "ORS Sachet", "Amoxicillin"] },
+  { name: "UniCare Pharmacy and Lifestyle Store", area: "Shop 3, Ganga Constella, near World Trade Centre, EON Free Zone, Kharadi, Pune 411014", phone: "+919699883380", lat: 18.5563073, lng: 73.9497947, stock: ["Paracetamol", "Cetirizine", "ORS Sachet", "Antacid", "Amoxicillin"] },
+  { name: "Wellness Forever Pharmacy (EON Free Zone)", area: "Shop 3, Pradeep Plaza East Wing, opposite Ganga Platino, EON Free Zone, Kharadi, Pune 411014", phone: "+918657991250", lat: 18.5554601, lng: 73.9492595, stock: ["Paracetamol", "Ibuprofen", "Cough Syrup", "Antacid"] },
+  { name: "Wellness Forever Pharmacy (IT Tower)", area: "Shop 1, IT Tower, opposite Zensar, Rakshak Nagar, Kharadi, Pune 411014", phone: "+918655683190", lat: 18.549935, lng: 73.9408643, stock: ["Paracetamol", "Ibuprofen", "Cetirizine", "ORS Sachet"] },
+  { name: "Medicine World", area: "Rakshak Nagar Phase 1, Kharadi Rd, Kharadi, Pune 411014", phone: "+919763682601", lat: 18.5512099, lng: 73.9390452, stock: ["Paracetamol", "Cetirizine", "Cough Syrup", "Antacid", "Amoxicillin"] }
+];
+
+var myLat = null;
+var myLng = null;
+
+if (navigator.geolocation) {
+  navigator.geolocation.getCurrentPosition(
+    function(pos) {
+      myLat = pos.coords.latitude;
+      myLng = pos.coords.longitude;
+      document.getElementById("status").innerHTML = "Location found. Nearest shops show first.";
+    },
+    function(err) {
+      document.getElementById("status").innerHTML = "Location not available: " + err.message;
+    }
+  );
+} else {
+  document.getElementById("status").innerHTML = "This browser does not support location.";
+}
+
+function distanceKm(lat1, lng1, lat2, lng2) {
+  var r = Math.PI / 180;
+  var dLat = (lat2 - lat1) * r;
+  var dLng = (lng2 - lng1) * r;
+  var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * r) * Math.cos(lat2 * r) *
+    Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return 12742 * Math.asin(Math.sqrt(a));
+}
+
+function matchesBrand(m, typed) {
+  for (var i = 0; i < m.brands.length; i++) {
+    if (m.brands[i].toLowerCase().includes(typed)) { return true; }
+  }
+  return false;
+}
+
+function search() {
+  var typed = document.getElementById("box").value.toLowerCase().trim();
+  var result = document.getElementById("result");
+
+  if (typed == "") {
+    result.innerHTML = "<div class='card'>Please type a medicine name.</div>";
+    return;
+  }
+
+  var out = "";
+  var any = false;
+
+  for (var a = 0; a < medicines.length; a++) {
+    var m = medicines[a];
+    if (!(m.name.toLowerCase().includes(typed) || matchesBrand(m, typed))) { continue; }
+    any = true;
+
+    out += "<h2>" + m.name + "</h2>";
+    if (m.brands.length > 0) {
+      out += "<p class='brands'>Also sold as: " + m.brands.join(", ") + "</p>";
+    }
+    if (m.rx) {
+      out += "<p class='rx'>Prescription needed. Ask the pharmacist.</p>";
+    }
+
+    var list = [];
+    for (var i = 0; i < pharmacies.length; i++) {
+      var p = pharmacies[i];
+      if (p.stock.indexOf(m.name) > -1) {
+        var d = null;
+        if (myLat !== null) { d = distanceKm(myLat, myLng, p.lat, p.lng); }
+        list.push({ p: p, d: d });
+      }
+    }
+    if (myLat !== null) {
+      list.sort(function(x, y) { return x.d - y.d; });
+    }
+
+    if (list.length == 0) {
+      out += "<div class='card'>Not available at nearby pharmacies. Ask a pharmacist for another brand with the same ingredient.</div>";
+    }
+
+    for (var k = 0; k < list.length; k++) {
+      var s = list[k];
+      var map = "https://www.google.com/maps/dir/?api=1&destination=" +
+        encodeURIComponent(s.p.name + " " + s.p.area);
+      out += "<div class='card'><div class='row'><b>" + s.p.name + "</b>";
+      if (s.d !== null) { out += "<span class='dist'>" + s.d.toFixed(1) + " km</span>"; }
+      out += "</div><div class='meta'>" + s.p.area + "</div>" +
+        "<div class='btns'><a class='dir' target='_blank' href='" + map + "'>Directions</a>" +
+        "<a class='call' href='tel:" + s.p.phone + "'>Call</a></div></div>";
+    }
+  }
+
+  result.innerHTML = any ? out : "<div class='card'>Medicine not found.</div>";
+}
+</script>
+</body>
+</html>
