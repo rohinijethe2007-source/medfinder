@@ -168,9 +168,8 @@ function tryServer(i, query) {
 
 function loadNearby() {
   liveState = "loading";
-  var around = "(around:3000," + myLat + "," + myLng + ")";
-  var query = '[out:json][timeout:25];(node["amenity"="pharmacy"]' + around + ';way["amenity"="pharmacy"]' + around + ';);out center tags;';
-  refresh();
+    var around = "(around:8000," + myLat + "," + myLng + ")";
+  var query = '[out:json][timeout:25];(node["amenity"="pharmacy"]' + around + ';way["amenity"="pharmacy"]' + around + ';node["shop"="chemist"]' + around + ';way["shop"="chemist"]' + around + ';);out center tags;';
   tryServer(0, query);
 }
 
