@@ -24,6 +24,7 @@ input{flex:1;min-width:0;padding:13px;font-size:16px;border:1px solid #dde3ea;bo
 .btns a{flex:1;text-align:center;padding:10px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px}
 .dir{background:#0b7a75;color:#fff}
 .call{border:1px solid #0b7a75;color:#0b7a75}
+.off{opacity:.5}
 .note{font-size:12px;color:#5d6b78;margin-top:18px}
 </style>
 </head>
@@ -37,7 +38,7 @@ input{flex:1;min-width:0;padding:13px;font-size:16px;border:1px solid #dde3ea;bo
 </div>
 <p id="status">Finding your location...</p>
 <div id="result"></div>
-<p class="note">Prototype: shops are real; stock is sample data.</p>
+<p class="note">Prototype: Kharadi shops are real, but their stock is sample data. Other nearby pharmacies come from OpenStreetMap, so stock is unknown and you should call to confirm. Map data © OpenStreetMap contributors.</p>
 </main>
 
 <script>
@@ -67,20 +68,15 @@ var pharmacies = [
 
 var myLat = null;
 var myLng = null;
+var live = [];
+var liveState = "waiting";
+var servers = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter"
+];
 
-if (navigator.geolocation) {
-  navigator.geolocation.getCurrentPosition(
-    function(pos) {
-      myLat = pos.coords.latitude;
-      myLng = pos.coords.longitude;
-      document.getElementById("status").innerHTML = "Location found. Nearest shops show first.";
-    },
-    function(err) {
-      document.getElementById("status").innerHTML = "Location not available: " + err.message;
-    }
-  );
-} else {
-  document.getElementById("status").innerHTML = "This browser does not support location.";
+function esc(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
 function distanceKm(lat1, lng1, lat2, lng2) {
@@ -93,6 +89,99 @@ function distanceKm(lat1, lng1, lat2, lng2) {
   return 12742 * Math.asin(Math.sqrt(a));
 }
 
+function card(name, area, phone, mapUrl, d, extra) {
+  var h = "<div class='card'><div class='row'><b>" + esc(name) + "</b>";
+  if (d !== null) { h += "<span class='dist'>" + d.toFixed(1) + " km</span>"; }
+  h += "</div><div class='meta'>" + esc(area) + "</div>";
+  if (extra) { h += "<div class='meta'>" + extra + "</div>"; }
+  h += "<div class='btns'><a class='dir' target='_blank' href='" + mapUrl + "'>Directions</a>";
+  if (phone) {
+    h += "<a class='call' href='tel:" + phone.replace(/[^0-9+]/g, "") + "'>Call</a>";
+  } else {
+    h += "<a class='call off'>No phone listed</a>";
+  }
+  h += "</div></div>";
+  return h;
+}
+
+function liveCards(skipNear, limit) {
+  var out = "";
+  var shown = 0;
+  for (var i = 0; i < live.length && shown < limit; i++) {
+    var s = live[i];
+    var dup = false;
+    for (var j = 0; j < skipNear.length; j++) {
+      if (distanceKm(s.lat, s.lng, skipNear[j].lat, skipNear[j].lng) < 0.1) { dup = true; }
+    }
+    if (dup) { continue; }
+    var map = "https://www.google.com/maps/dir/?api=1&destination=" + s.lat + "," + s.lng;
+    out += card(s.name, s.area, s.phone, map, s.d, s.hours ? "Hours: " + esc(s.hours) : "");
+    shown++;
+  }
+  return out;
+}
+
+function liveSection(title, skipNear, limit) {
+  var out = "<h2>" + title + "</h2>";
+  if (myLat === null) { return out + "<div class='card'>Waiting for your location...</div>"; }
+  if (liveState == "loading" || liveState == "waiting") { return out + "<div class='card'>Looking for pharmacies near you...</div>"; }
+  if (liveState == "error") { return out + "<div class='card'>Could not load nearby pharmacies. Check your internet and reload.</div>"; }
+  var cards = liveCards(skipNear, limit);
+  if (cards == "") { return out + "<div class='card'>No other pharmacies found within 3 km.</div>"; }
+  return out + "<p class='brands'>Stock is unknown. Call to confirm the medicine is available.</p>" + cards;
+}
+
+function parseElements(els) {
+  var list = [];
+  for (var i = 0; i < els.length; i++) {
+    var e = els[i];
+    var lat = e.lat;
+    var lng = e.lon;
+    if (lat === undefined && e.center) { lat = e.center.lat; lng = e.center.lon; }
+    if (lat === undefined) { continue; }
+    var t = e.tags || {};
+    var parts = [];
+    var keys = ["addr:housenumber", "addr:street", "addr:suburb", "addr:city"];
+    for (var k = 0; k < keys.length; k++) { if (t[keys[k]]) { parts.push(t[keys[k]]); } }
+    var area = t["addr:full"] || parts.join(", ") || "Address not listed";
+    list.push({
+      name: t.name || "Pharmacy (name not listed)",
+      area: area,
+      phone: t.phone || t["contact:phone"] || "",
+      hours: t.opening_hours || "",
+      lat: lat,
+      lng: lng,
+      d: distanceKm(myLat, myLng, lat, lng)
+    });
+  }
+  list.sort(function(a, b) { return a.d - b.d; });
+  return list;
+}
+
+function tryServer(i, query) {
+  if (i >= servers.length) { liveState = "error"; refresh(); return; }
+  fetch(servers[i] + "?data=" + encodeURIComponent(query))
+    .then(function(r) { if (!r.ok) { throw new Error("bad"); } return r.json(); })
+    .then(function(data) { live = parseElements(data.elements || []); liveState = "ready"; refresh(); })
+    .catch(function() { tryServer(i + 1, query); });
+}
+
+function loadNearby() {
+  liveState = "loading";
+  var around = "(around:3000," + myLat + "," + myLng + ")";
+  var query = '[out:json][timeout:25];(node["amenity"="pharmacy"]' + around + ';way["amenity"="pharmacy"]' + around + ';);out center tags;';
+  refresh();
+  tryServer(0, query);
+}
+
+function refresh() {
+  if (document.getElementById("box").value.trim() != "") { search(); } else { showLive(); }
+}
+
+function showLive() {
+  document.getElementById("result").innerHTML = liveSection("Pharmacies near you", [], 15);
+}
+
 function matchesBrand(m, typed) {
   for (var i = 0; i < m.brands.length; i++) {
     if (m.brands[i].toLowerCase().includes(typed)) { return true; }
@@ -103,27 +192,19 @@ function matchesBrand(m, typed) {
 function search() {
   var typed = document.getElementById("box").value.toLowerCase().trim();
   var result = document.getElementById("result");
-
-  if (typed == "") {
-    result.innerHTML = "<div class='card'>Please type a medicine name.</div>";
-    return;
-  }
+  if (typed == "") { showLive(); return; }
 
   var out = "";
   var any = false;
+  var shownCurated = [];
 
   for (var a = 0; a < medicines.length; a++) {
     var m = medicines[a];
     if (!(m.name.toLowerCase().includes(typed) || matchesBrand(m, typed))) { continue; }
     any = true;
-
-    out += "<h2>" + m.name + "</h2>";
-    if (m.brands.length > 0) {
-      out += "<p class='brands'>Also sold as: " + m.brands.join(", ") + "</p>";
-    }
-    if (m.rx) {
-      out += "<p class='rx'>Prescription needed. Ask the pharmacist.</p>";
-    }
+    out += "<h2>" + esc(m.name) + "</h2>";
+    if (m.brands.length > 0) { out += "<p class='brands'>Also sold as: " + esc(m.brands.join(", ")) + "</p>"; }
+    if (m.rx) { out += "<p class='rx'>Prescription needed. Ask the pharmacist.</p>"; }
 
     var list = [];
     for (var i = 0; i < pharmacies.length; i++) {
@@ -131,30 +212,50 @@ function search() {
       if (p.stock.indexOf(m.name) > -1) {
         var d = null;
         if (myLat !== null) { d = distanceKm(myLat, myLng, p.lat, p.lng); }
-        list.push({ p: p, d: d });
+        if (d === null || d <= 10) { list.push({ p: p, d: d }); }
       }
     }
-    if (myLat !== null) {
-      list.sort(function(x, y) { return x.d - y.d; });
-    }
+    if (myLat !== null) { list.sort(function(x, y) { return x.d - y.d; }); }
 
     if (list.length == 0) {
-      out += "<div class='card'>Not available at nearby pharmacies. Ask a pharmacist for another brand with the same ingredient.</div>";
+      out += "<div class='card'>No demo stock data near you. Use the pharmacies below and call to ask.</div>";
+    } else {
+      out += "<p class='brands'>Likely available (sample stock data):</p>";
     }
-
     for (var k = 0; k < list.length; k++) {
       var s = list[k];
-      var map = "https://www.google.com/maps/dir/?api=1&destination=" +
-        encodeURIComponent(s.p.name + " " + s.p.area);
-      out += "<div class='card'><div class='row'><b>" + s.p.name + "</b>";
-      if (s.d !== null) { out += "<span class='dist'>" + s.d.toFixed(1) + " km</span>"; }
-      out += "</div><div class='meta'>" + s.p.area + "</div>" +
-        "<div class='btns'><a class='dir' target='_blank' href='" + map + "'>Directions</a>" +
-        "<a class='call' href='tel:" + s.p.phone + "'>Call</a></div></div>";
+      var map = "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(s.p.name + " " + s.p.area);
+      out += card(s.p.name, s.p.area, s.p.phone, map, s.d, "");
+      shownCurated.push(s.p);
     }
   }
 
-  result.innerHTML = any ? out : "<div class='card'>Medicine not found.</div>";
+  if (!any) {
+    out += "<div class='card'>This medicine is not in the demo list. Showing pharmacies near you. Call to ask.</div>";
+  }
+  out += liveSection("Other pharmacies near you", shownCurated, 10);
+  result.innerHTML = out;
+}
+
+document.getElementById("box").addEventListener("keydown", function(e) {
+  if (e.key === "Enter") { search(); }
+});
+
+if (navigator.geolocation) {
+  navigator.geolocation.getCurrentPosition(
+    function(pos) {
+      myLat = pos.coords.latitude;
+      myLng = pos.coords.longitude;
+      document.getElementById("status").innerHTML = "Location found. Nearest shops show first.";
+      loadNearby();
+    },
+    function(err) {
+      document.getElementById("status").innerHTML = "Location not available: " + err.message;
+      refresh();
+    }
+  );
+} else {
+  document.getElementById("status").innerHTML = "This browser does not support location.";
 }
 </script>
 </body>
