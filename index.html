@@ -158,7 +158,6 @@ var WARN = {
   ask: ["", "May need a prescription depending on the strength. Ask the pharmacist."],
   otc: ["okw", "Usually sold without a prescription. Still read the label or ask the pharmacist."]
 };
-
 // Real shops. Stock is NOT included: it is made up by inStock() below.
 var SHOPS = [
   { name: "Metro Chemist and Druggist", area: "Shop No 3, Mount N Glory, Tulaja Bhawani Nagar, Kharadi, Pune 411014", phone: "+919011117429", lat: 18.5622126, lng: 73.948989 },
@@ -268,9 +267,8 @@ function shopList() {
       d: myLat === null ? null : distanceKm(myLat, myLng, s.lat, s.lng) });
   }
   return list;
-}
-
-// ---------- NEARBY PHARMACIES FROM OPENSTREETMAP ----------
+}  
+  // ---------- NEARBY PHARMACIES FROM OPENSTREETMAP ----------
 function parseElements(els) {
   var list = [];
   for (var i = 0; i < els.length; i++) {
@@ -372,4 +370,134 @@ function showMedicine(i) {
   var w = WARN[md.t];
   var out = "<h2>" + esc(md.g) + "</h2>";
   if (md.b.length) { out += "<p class='meta'>Generic name: " + esc(md.g) + " | Brands: " + esc(md.b.join(", ")) + "</p>"; }
-  out += "<p class='meta'>Used for: " + esc(md
+  out += "<p class='meta'>Used for: " + esc(md.u) + "</p>";
+  out += "<div class='warn " + w[0] + "'>" + w[1] + "</div>";
+
+  var list = [];
+  var all = shopList();
+  for (var k = 0; k < all.length; k++) { if (inStock(all[k], md)) { list.push(all[k]); } }
+  list = sortList(withinRadius(list));
+
+  out += "<h2>Pharmacies that likely have it</h2>";
+  if (list.length == 0) {
+    out += "<div class='card'>No sample stock data near you for this medicine. See the other pharmacies below and call to ask.</div>";
+  } else {
+    out += "<p class='meta'>Stock is sample data for the demo.</p>";
+    for (var n = 0; n < list.length; n++) {
+      out += card(list[n], "<span class='badge yes'>In stock (sample data)</span>");
+    }
+  }
+  out += liveSection(list, "Other pharmacies near you");
+  document.getElementById("result").innerHTML = out;
+}
+
+function showHome() {
+  document.getElementById("result").innerHTML = liveSection([], "Pharmacies near you");
+}
+
+function search() {
+  var typed = document.getElementById("box").value.toLowerCase().trim();
+  var result = document.getElementById("result");
+  chosen = -1;
+  mode = "";
+  if (typed == "") { showHome(); return; }
+
+  var ex = exactIndex(typed);
+  if (ex > -1) { chosen = ex; showMedicine(ex); return; }
+
+  var found = matchIndexes(typed);
+  if (found.length == 1) { chosen = found[0]; showMedicine(found[0]); return; }
+
+  if (found.length == 0) {
+    result.innerHTML = "<div class='card'>This medicine is not in the demo list yet. Ask a pharmacist, or call a pharmacy below to check.</div>" + liveSection([], "Pharmacies near you");
+    return;
+  }
+
+  var h = "<h2>Choose a medicine</h2>";
+  for (var i = 0; i < found.length && i < 12; i++) {
+    var md = MEDS[found[i]];
+    h += "<button class='pick' onclick='choose(" + found[i] + ")'><b>" + esc(md.g) + "</b>" +
+      (md.t == "rx" ? " <span class='badge' style='background:#fee2e2;color:#7f1d1d'>Prescription</span>" : "") +
+      "<div class='meta'>" + esc(md.b.join(", ")) + (md.b.length ? " | " : "") + esc(md.u) + "</div></button>";
+  }
+  result.innerHTML = h;
+}
+
+function refresh() {
+  if (mode == "emergency") { emergency(); return; }
+  if (chosen > -1) { showMedicine(chosen); } else if (document.getElementById("box").value.trim() != "") { search(); } else { showHome(); }
+                      }
+  // ---------- EMERGENCY MODE ----------
+function emergency() {
+  mode = "emergency";
+  chosen = -1;
+  document.getElementById("box").value = "";
+  var res = document.getElementById("result");
+  var tip = "<div class='warn rxw'>If someone is unconscious, not breathing, has chest pain, heavy bleeding or a seizure, call 112 or 108 now.</div>";
+  var link = "<a class='gmap' target='_blank' href='https://www.google.com/maps/search/24+hour+pharmacy+near+me'>Find 24-hour pharmacies in Google Maps</a>";
+  if (myLat === null) {
+    res.innerHTML = tip + "<div class='card'>We need your location to find the nearest pharmacy. Tap <b>Use my location</b> and allow it, or use the Google Maps button below.</div>" + link;
+    return;
+  }
+  var all = shopList();
+  if (liveState == "ready") {
+    for (var i = 0; i < live.length; i++) {
+      var known = false;
+      for (var k = 0; k < SHOPS.length; k++) {
+        if (distanceKm(live[i].lat, live[i].lng, SHOPS[k].lat, SHOPS[k].lng) < 0.1) { known = true; }
+      }
+      if (!known) { all.push(live[i]); }
+    }
+  }
+  all.sort(function(a, b) { return a.d - b.d; });
+  var h = tip + "<h2>Nearest pharmacies to you</h2><p class='meta'>Call first to check that the pharmacy is open and has the medicine.</p>";
+  for (var n = 0; n < all.length && n < 5; n++) { h += card(all[n], ""); }
+  if (all.length > 0 && all[0].d > 25) { h += "<p class='meta'>These pharmacies are far away. Use the Google Maps button below to find closer ones.</p>"; }
+  if (liveState == "loading" || liveState == "waiting") { h += "<p class='meta'>Still looking for more pharmacies...</p>"; }
+  res.innerHTML = h + link;
+}
+
+// ---------- FIRST-TIME VISITOR (remembered only on this phone) ----------
+function seenBefore() {
+  try { return localStorage.getItem("medifind_seen") === "1"; } catch (e) { return false; }
+}
+function markSeen() {
+  try { localStorage.setItem("medifind_seen", "1"); } catch (e) {}
+}
+function closeWelcome() {
+  markSeen();
+  document.getElementById("welcome").style.display = "none";
+}
+
+// ---------- LOCATION ----------
+function getLocation() {
+  var st = document.getElementById("status");
+  if (!navigator.geolocation) { st.innerHTML = "This browser does not support location."; return; }
+  st.innerHTML = "Finding your location...";
+  navigator.geolocation.getCurrentPosition(
+    function(pos) {
+      myLat = pos.coords.latitude;
+      myLng = pos.coords.longitude;
+      st.innerHTML = "Location found. Nearest pharmacies show first.";
+      loadNearby();
+    },
+    function(err) {
+      st.innerHTML = "Location not available: " + err.message + ". Tap Use my location to try again.";
+      refresh();
+    }
+  );
+}
+
+document.getElementById("box").addEventListener("keydown", function(e) {
+  if (e.key === "Enter") { search(); }
+});
+
+if (!seenBefore()) {
+  document.getElementById("welcome").style.display = "block";
+  markSeen();
+}
+
+getLocation();
+</script>
+</body>
+</html>
