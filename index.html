@@ -29,6 +29,8 @@ button{font-family:inherit}
 .badge{display:inline-block;font-size:12px;padding:2px 8px;border-radius:999px;font-weight:600}
 .yes{background:#dcfce7;color:#166534}
 .unk{background:#e5e7eb;color:#374151}
+.closed{background:#fee2e2;color:#7f1d1d}
+.generic{background:#eff6ff;border:1px solid #93c5fd;color:#1e3a8a;border-radius:12px;padding:10px 12px;margin:8px 0;font-size:14px}
 .btns{display:flex;gap:8px;margin-top:10px}
 .btns a{flex:1;text-align:center;padding:10px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px}
 .dir{background:#15803d;color:#fff}
@@ -42,8 +44,8 @@ button{font-family:inherit}
 .welcome{background:#ecfdf5;border:1.5px solid #34d399;border-radius:14px;padding:12px 14px;margin:10px 0;font-size:14px}
 .welcome ol{margin:6px 0 8px 18px;padding:0}
 .welcome button{padding:8px 14px;border:0;border-radius:10px;background:#15803d;color:#fff;font-weight:600}
-</style>
-</head>
+      </style>
+      </head>
 <body>
 <main>
 <h1>💊 MediFind</h1>
@@ -79,9 +81,8 @@ button{font-family:inherit}
 <p id="status">Finding your location...</p>
 <a class="gmap" target="_blank" href="https://www.google.com/maps/search/pharmacy+near+me">Open pharmacies near me in Google Maps</a>
 <div id="result"></div>
-<p class="note"><b>Prototype.</b> Medicine information is for general awareness only and is not medical advice. Always follow your doctor or pharmacist. Pharmacy stock shown as "sample data" is made up for the demo. Pharmacies marked "availability unknown" come from OpenStreetMap, so call to confirm. Map data © OpenStreetMap contributors.</p>
+<p class="note"><b>Prototype.</b> Medicine information is for general awareness only and is not medical advice. Always follow your doctor or pharmacist. Pharmacy stock and opening hours shown as "sample" are made up for the demo. Pharmacies marked "availability unknown" come from OpenStreetMap, so call to confirm. Map data © OpenStreetMap contributors.</p>
 </main>
-
 <script>
 // ---------- DATA (replace with real data later) ----------
 // t = "otc" (usually no prescription), "ask" (depends on strength), "rx" (prescription needed)
@@ -158,7 +159,7 @@ var WARN = {
   ask: ["", "May need a prescription depending on the strength. Ask the pharmacist."],
   otc: ["okw", "Usually sold without a prescription. Still read the label or ask the pharmacist."]
 };
-// Real shops. Stock is NOT included: it is made up by inStock() below.
+  // Real shops. Stock is NOT included: it is made up by inStock() below.
 var SHOPS = [
   { name: "Metro Chemist and Druggist", area: "Shop No 3, Mount N Glory, Tulaja Bhawani Nagar, Kharadi, Pune 411014", phone: "+919011117429", lat: 18.5622126, lng: 73.948989 },
   { name: "Abhira Medico", area: "Lane Number 9, Tulaja Bhawani Nagar, Kharadi, Pune 411014", phone: "+919637403844", lat: 18.5640344, lng: 73.9485139 },
@@ -202,8 +203,7 @@ var servers = [
 ];
 var chosen = -1;
 var mode = "";
-
-// ---------- HELPERS ----------
+  // ---------- HELPERS ----------
 function esc(s) {
   return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
@@ -249,6 +249,15 @@ function card(s, tagHtml) {
   if (s.d !== null) { h += "<span class='dist'>" + fmt(s.d) + "</span>"; }
   h += "</div><div class='meta'>" + esc(s.area) + "</div>";
   if (s.hours) { h += "<div class='meta'>Hours: " + esc(s.hours) + "</div>"; }
+  if (s.open !== undefined) {
+    var now = new Date();
+    var hr = now.getHours() + now.getMinutes() / 60;
+    if (hr >= s.open && hr < s.close) {
+      h += "<span class='badge yes'>Open now (sample hours)</span> ";
+    } else {
+      h += "<span class='badge closed'>Closed now (sample hours)</span> ";
+    }
+  }
   h += tagHtml;
   h += "<div class='btns'><a class='dir' target='_blank' href='" + map + "'>Directions</a>";
   if (s.phone) {
@@ -263,12 +272,13 @@ function shopList() {
   var list = [];
   for (var i = 0; i < SHOPS.length; i++) {
     var s = SHOPS[i];
-    list.push({ name: s.name, area: s.area, phone: s.phone, lat: s.lat, lng: s.lng,
+    list.push({ name: s.name, area: s.area, phone: s.phone, lat: s.lat, lng: s.lng, open: 9, close: 22,
       d: myLat === null ? null : distanceKm(myLat, myLng, s.lat, s.lng) });
   }
   return list;
-}  
-  // ---------- NEARBY PHARMACIES FROM OPENSTREETMAP ----------
+}
+
+// ---------- NEARBY PHARMACIES FROM OPENSTREETMAP ----------
 function parseElements(els) {
   var list = [];
   for (var i = 0; i < els.length; i++) {
@@ -335,9 +345,8 @@ function liveSection(skip, title) {
     h += card(list[n], "<span class='badge unk'>Availability unknown</span>");
   }
   return h;
-}
-
-// ---------- SEARCH ----------
+      }
+  // ---------- SEARCH ----------
 function matchIndexes(typed) {
   var found = [];
   for (var i = 0; i < MEDS.length; i++) {
@@ -369,7 +378,10 @@ function showMedicine(i) {
   var md = MEDS[i];
   var w = WARN[md.t];
   var out = "<h2>" + esc(md.g) + "</h2>";
-  if (md.b.length) { out += "<p class='meta'>Generic name: " + esc(md.g) + " | Brands: " + esc(md.b.join(", ")) + "</p>"; }
+  if (md.b.length) {
+    out += "<p class='meta'>Brands: " + esc(md.b.join(", ")) + "</p>";
+    out += "<div class='generic'>Generic alternative: <b>" + esc(md.g) + "</b>. Ask the pharmacist for this generic version, it is usually cheaper than the brand.</div>";
+  }
   out += "<p class='meta'>Used for: " + esc(md.u) + "</p>";
   out += "<div class='warn " + w[0] + "'>" + w[1] + "</div>";
 
@@ -426,8 +438,9 @@ function search() {
 function refresh() {
   if (mode == "emergency") { emergency(); return; }
   if (chosen > -1) { showMedicine(chosen); } else if (document.getElementById("box").value.trim() != "") { search(); } else { showHome(); }
-                      }
-  // ---------- EMERGENCY MODE ----------
+}
+
+// ---------- EMERGENCY MODE ----------
 function emergency() {
   mode = "emergency";
   chosen = -1;
