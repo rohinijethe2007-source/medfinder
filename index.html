@@ -472,10 +472,10 @@ function emergency() {
 
 // ---------- FIRST-TIME VISITOR (remembered only on this phone) ----------
 function seenBefore() {
-  try { return localStorage.getItem("medifind_seen") === "1"; } catch (e) { return false; }
+  try { return localStorage.getItem("MedFinder_seen") === "1"; } catch (e) { return false; }
 }
 function markSeen() {
-  try { localStorage.setItem("medifind_seen", "1"); } catch (e) {}
+  try { localStorage.setItem("MedFinder_seen", "1"); } catch (e) {}
 }
 function closeWelcome() {
   markSeen();
