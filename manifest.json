@@ -1,0 +1,11 @@
+{
+  "name": "MedFinder",
+  "short_name": "MedFinder",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f1f4f2",
+  "theme_color": "#15803d",
+  "icons": [
+    { "src": "logo.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
